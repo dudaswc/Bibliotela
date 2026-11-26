@@ -6,9 +6,25 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _Coordinator implements LibraryCoordinator {
   int logouts = 0;
+  int newItems = 0;
+  int profileTabs = 0;
+  int themeToggles = 0;
+  final selected = <Item>[];
 
   @override
   void didLogout() => logouts++;
+
+  @override
+  Future<void> didSelectItem(Item item) async => selected.add(item);
+
+  @override
+  Future<void> didTapNewItem() async => newItems++;
+
+  @override
+  void didSelectProfileTab() => profileTabs++;
+
+  @override
+  void didToggleTheme() => themeToggles++;
 }
 
 /// Wraps the offline server and can be told to fail.
@@ -116,5 +132,71 @@ void main() {
     await viewModel.onLogoutTapped();
     expect(server.logouts, 1);
     expect(coordinator.logouts, 1);
+  });
+
+  Iterable<Item> allItems() => viewModel.groups.expand((group) => group.items);
+
+  test('filtering by type keeps only that type', () async {
+    await viewModel.load();
+    await viewModel.onTypeChanged(ItemType.book);
+    expect(viewModel.typeFilter, ItemType.book);
+    expect(viewModel.hasActiveFilters, isTrue);
+    expect(allItems(), isNotEmpty);
+    expect(allItems().every((item) => item.type == ItemType.book), isTrue);
+  });
+
+  test('filtering by status keeps only that status', () async {
+    await viewModel.load();
+    await viewModel.onStatusChanged(ItemStatus.done);
+    expect(allItems(), isNotEmpty);
+    expect(allItems().every((item) => item.status == ItemStatus.done), isTrue);
+  });
+
+  test('the search waits for a pause and then finds by title', () async {
+    await viewModel.load();
+    viewModel.onQueryChanged('duna');
+    await Future<void>.delayed(
+      LibraryViewModel.searchDelay + const Duration(milliseconds: 200),
+    );
+    expect(allItems().map((item) => item.title), contains('Duna'));
+    expect(allItems().every((item) => item.title.toLowerCase().contains('duna')), isTrue);
+  });
+
+  test('clearing the filters brings every item back', () async {
+    await viewModel.load();
+    final total = countItems();
+    await viewModel.onTypeChanged(ItemType.movie);
+    expect(countItems(), lessThan(total));
+    final epoch = viewModel.searchEpoch;
+    await viewModel.onClearFilters();
+    expect(viewModel.hasActiveFilters, isFalse);
+    expect(viewModel.searchEpoch, epoch + 1);
+    expect(countItems(), total);
+  });
+
+  test('the genre bars come from the summary, at most five', () async {
+    await viewModel.load();
+    final bars = viewModel.genreShares;
+    expect(bars, isNotEmpty);
+    expect(bars.length, lessThanOrEqualTo(5));
+    expect(bars.every((bar) => bar.share > 0 && bar.share <= 1), isTrue);
+  });
+
+  test('opening an item tells the coordinator and reads the library again', () async {
+    await viewModel.load();
+    final item = allItems().first;
+    await viewModel.onItemTapped(item);
+    expect(coordinator.selected.single, item);
+    expect(viewModel.status, LibraryStatus.loaded);
+  });
+
+  test('the new item, profile and theme buttons tell the coordinator', () async {
+    await viewModel.load();
+    await viewModel.onNewItemTapped();
+    viewModel.onProfileTabTapped();
+    viewModel.onThemeTapped();
+    expect(coordinator.newItems, 1);
+    expect(coordinator.profileTabs, 1);
+    expect(coordinator.themeToggles, 1);
   });
 }

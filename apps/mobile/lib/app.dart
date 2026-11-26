@@ -21,20 +21,27 @@ class _BibliotelaAppState extends State<BibliotelaApp> {
   late final Future<Result<Session?>> _restore = widget.dependencies.auth
       .restore();
 
+  /// Built once: changing the theme must not build the first screen again.
+  late final Widget _home = FutureBuilder<Result<Session?>>(
+    future: _restore,
+    builder: (context, snapshot) {
+      if (!snapshot.hasData) return const _Splash();
+      final session = snapshot.data!.valueOrNull;
+      return session == null ? _router.login() : _router.library();
+    },
+  );
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Bibliotela',
-    debugShowCheckedModeBanner: false,
-    navigatorKey: _router.navigatorKey,
-    theme: AppTheme.light,
-    darkTheme: AppTheme.dark,
-    home: FutureBuilder<Result<Session?>>(
-      future: _restore,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) return const _Splash();
-        final session = snapshot.data!.valueOrNull;
-        return session == null ? _router.login() : _router.library();
-      },
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: _router.themeMode,
+    builder: (context, mode, _) => MaterialApp(
+      title: 'Bibliotela',
+      debugShowCheckedModeBanner: false,
+      navigatorKey: _router.navigatorKey,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: mode,
+      home: _home,
     ),
   );
 }
